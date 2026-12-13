@@ -23,7 +23,7 @@ after a detected reorganization. Queries and scans are bounded.
 ## Worker configuration
 
 `wrangler.jsonc` contains the public QMS Testnet configuration, Factory address,
-and initial backfill block. It schedules a run every five minutes. The initial
+and initial backfill block. It schedules a run every minute. The initial
 block `114967` includes the existing ZTT creation event; subsequent invocations
 continue from the persisted checkpoint.
 

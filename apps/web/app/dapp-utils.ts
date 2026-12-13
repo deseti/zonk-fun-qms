@@ -1,5 +1,20 @@
 export const SLIPPAGE_DENOMINATOR = BigInt(10_000);
 
+export function mergePendingToken<T extends { address: string }>(
+  indexedTokens: T[],
+  pendingToken: T | null,
+): T[] {
+  if (
+    !pendingToken ||
+    indexedTokens.some(
+      (token) => token.address.toLowerCase() === pendingToken.address.toLowerCase(),
+    )
+  ) {
+    return indexedTokens;
+  }
+  return [pendingToken, ...indexedTokens];
+}
+
 export function minimumOutput(expectedOutput: bigint, slippageBps: number): bigint {
   if (expectedOutput <= BigInt(0)) {
     throw new Error("Expected output must be greater than zero.");

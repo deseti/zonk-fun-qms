@@ -22,7 +22,7 @@ import {
   QMS_TESTNET,
   TOKEN_ABI,
 } from "./contracts";
-import { minimumOutput, validateTokenInput } from "./dapp-utils";
+import { mergePendingToken, minimumOutput, validateTokenInput } from "./dapp-utils";
 
 const TOKEN_PAGE_SIZE = 24;
 const DEFAULT_SLIPPAGE_BPS = 100;
@@ -33,16 +33,23 @@ type WalletContext = {
 };
 
 type CreatedToken = {
-  address: Address;
-  curveAddress: Address;
-  name: string;
-  symbol: string;
-  transactionHash: Hash;
-};
+  indexingPending: true;
+} & ApiToken;
 
 type TradeQuote = {
   output: bigint;
   fee: bigint;
+};
+
+type TransactionSuccess = {
+  label: string;
+  hash: Hash;
+  blockNumber: string;
+  token?: {
+    address: Address;
+    name: string;
+    symbol: string;
+  };
 };
 
 function shortenAddress(address: string): string {
@@ -182,7 +189,7 @@ function TokenCard({ token, onSelect }: { token: ApiToken; onSelect: () => void 
           </div>
         </div>
         <span className="rounded-full border border-lime-300/20 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-lime-200">
-          TESTNET
+          {"indexingPending" in token && token.indexingPending ? "INDEXING" : "TESTNET"}
         </span>
       </div>
       <dl className="mt-5 grid gap-3 border-t border-white/10 pt-4 text-xs">
@@ -240,6 +247,7 @@ export default function Dapp() {
     label: string;
     hash: Hash;
   } | null>(null);
+  const [transactionSuccess, setTransactionSuccess] = useState<TransactionSuccess | null>(null);
 
   const refreshTokens = useCallback(async () => {
     setLoadingTokens(true);
@@ -408,6 +416,24 @@ export default function Dapp() {
     return shortenAddress(walletAddress);
   }, [walletAddress]);
 
+  const marketTokens = useMemo(
+    () => mergePendingToken(tokens, createdToken),
+    [createdToken, tokens],
+  );
+
+  useEffect(() => {
+    if (!transactionSuccess) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTransactionSuccess(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [transactionSuccess]);
+
   async function connectWallet() {
     setWalletError("");
     try {
@@ -441,6 +467,7 @@ export default function Dapp() {
   async function createToken() {
     setActionError("");
     setLatestTransaction(null);
+    setTransactionSuccess(null);
     try {
       const input = validateTokenInput(tokenName, tokenSymbol);
       const wallet = await requireWallet();
@@ -467,12 +494,33 @@ export default function Dapp() {
       if (!event) {
         throw new Error("The transaction succeeded but no TokenCreated event was found.");
       }
+      if (event.logIndex === null) {
+        throw new Error("The token creation event is missing its log index.");
+      }
+      setLatestTransaction({ label: "Token creation confirmed", hash });
+      setTransactionSuccess({
+        label: "Token created successfully",
+        hash,
+        blockNumber: receipt.blockNumber.toString(),
+        token: {
+          address: event.args.token,
+          name: event.args.name,
+          symbol: event.args.symbol,
+        },
+      });
       setCreatedToken({
         address: event.args.token,
         curveAddress: event.args.curve,
+        creatorAddress: event.args.creator,
+        factoryAddress: FACTORY_ADDRESS,
         name: event.args.name,
         symbol: event.args.symbol,
+        totalSupply: event.args.totalSupply.toString(),
         transactionHash: hash,
+        logIndex: event.logIndex.toString(),
+        blockNumber: receipt.blockNumber.toString(),
+        createdAt: new Date().toISOString(),
+        indexingPending: true,
       });
       setTokenName("");
       setTokenSymbol("");
@@ -512,6 +560,7 @@ export default function Dapp() {
   async function buyTokens() {
     setActionError("");
     setLatestTransaction(null);
+    setTransactionSuccess(null);
     try {
       if (!selectedToken) {
         throw new Error("Select a token before buying.");
@@ -544,6 +593,12 @@ export default function Dapp() {
       if (receipt.status !== "success") {
         throw new Error("The buy transaction reverted.");
       }
+      setLatestTransaction({ label: "Buy confirmed", hash });
+      setTransactionSuccess({
+        label: `Buy of ${selectedToken.symbol} confirmed`,
+        hash,
+        blockNumber: receipt.blockNumber.toString(),
+      });
       setBuyAmount("");
       setBuyQuote(null);
       await refreshWallet();
@@ -582,6 +637,7 @@ export default function Dapp() {
   async function sellTokens() {
     setActionError("");
     setLatestTransaction(null);
+    setTransactionSuccess(null);
     try {
       if (!selectedToken) {
         throw new Error("Select a token before selling.");
@@ -640,6 +696,12 @@ export default function Dapp() {
       if (receipt.status !== "success") {
         throw new Error("The sell transaction reverted.");
       }
+      setLatestTransaction({ label: "Sell confirmed", hash });
+      setTransactionSuccess({
+        label: `Sell of ${selectedToken.symbol} confirmed`,
+        hash,
+        blockNumber: receipt.blockNumber.toString(),
+      });
       setSellAmount("");
       setSellQuote(null);
       await refreshWallet();
@@ -723,6 +785,73 @@ export default function Dapp() {
           </nav>
         </header>
 
+        {transactionSuccess && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+            <section
+              aria-labelledby="transaction-success-title"
+              aria-modal="true"
+              className="w-full max-w-lg rounded-3xl border border-lime-300/30 bg-slate-900 p-6 shadow-2xl sm:p-8"
+              role="dialog"
+            >
+              <span className="inline-flex size-12 items-center justify-center rounded-full bg-lime-300/15 text-2xl font-bold text-lime-200">
+                ✓
+              </span>
+              <p className="mt-5 text-xs font-semibold uppercase tracking-[0.2em] text-lime-300">
+                Confirmed on QMS Testnet
+              </p>
+              <h2
+                className="mt-2 text-2xl font-semibold text-white"
+                id="transaction-success-title"
+              >
+                Transaction successful
+              </h2>
+              <p className="mt-2 text-sm text-slate-300">{transactionSuccess.label}</p>
+              <p className="mt-3 text-xs text-slate-400">
+                Confirmed in block {transactionSuccess.blockNumber}
+              </p>
+              {transactionSuccess.token && (
+                <div className="mt-4 rounded-xl border border-white/10 bg-slate-950 p-4">
+                  <p className="text-sm font-semibold text-white">
+                    {transactionSuccess.token.name} (${transactionSuccess.token.symbol})
+                  </p>
+                  <p className="mt-1 break-all font-mono text-xs text-slate-300">
+                    {transactionSuccess.token.address}
+                  </p>
+                </div>
+              )}
+              <a
+                className="mt-5 inline-block text-sm font-semibold text-lime-200 hover:text-lime-100"
+                href={transactionUrl(transactionSuccess.hash)}
+                rel="noreferrer"
+                target="_blank"
+              >
+                View transaction on QMSScan ↗
+              </a>
+              <p className="mt-2 break-all font-mono text-xs text-slate-500">
+                {transactionSuccess.hash}
+              </p>
+              {transactionSuccess.token && (
+                <a
+                  className="mt-3 inline-block text-sm font-semibold text-lime-200 hover:text-lime-100"
+                  href={addressUrl(transactionSuccess.token.address)}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  View token on QMSScan ↗
+                </a>
+              )}
+              <button
+                autoFocus
+                className="mt-6 w-full rounded-full bg-lime-300 px-5 py-3 font-semibold text-slate-950 transition hover:bg-lime-200"
+                onClick={() => setTransactionSuccess(null)}
+                type="button"
+              >
+                Close
+              </button>
+            </section>
+          </div>
+        )}
+
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 rounded-full border border-lime-300/20 bg-lime-300/5 px-3 py-1.5 text-xs font-semibold tracking-wide text-lime-200">
             <span className="size-2 rounded-full bg-lime-300" />
@@ -765,7 +894,7 @@ export default function Dapp() {
                   {createdToken.name} (${createdToken.symbol}) was created on QMS Testnet.
                 </p>
                 <p className="mt-1 text-xs text-slate-300">
-                  It will appear in the indexed market after the indexer processes the event.
+                  It is shown in the market now and will sync with indexed data shortly.
                 </p>
                 <a
                   className="mt-2 inline-block font-mono text-xs text-lime-200 hover:text-lime-100"
@@ -948,7 +1077,9 @@ export default function Dapp() {
                         Created at
                       </dt>
                       <dd className="mt-1 text-sm text-slate-200">
-                        {formatDate(selectedToken.createdAt)}
+                        {"indexingPending" in selectedToken && selectedToken.indexingPending
+                          ? `Block ${selectedToken.blockNumber} · indexing`
+                          : formatDate(selectedToken.createdAt)}
                       </dd>
                     </div>
                   </dl>
@@ -1263,14 +1394,14 @@ export default function Dapp() {
                   </p>
                 </div>
                 <span className="text-sm text-slate-400">
-                  {apiReady ? `${tokens.length} loaded` : "Indexer status unavailable"}
+                  {apiReady ? `${marketTokens.length} loaded` : "Indexer status unavailable"}
                 </span>
               </div>
               {loadingTokens ? (
                 <div aria-live="polite" className="py-16 text-center text-sm text-slate-400">
                   Loading indexed tokens…
                 </div>
-              ) : tokens.length === 0 ? (
+              ) : marketTokens.length === 0 ? (
                 <div className="mt-7 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-5 py-12 text-center">
                   <h3 className="text-lg font-semibold text-white">No indexed tokens to show</h3>
                   <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-400">
@@ -1291,7 +1422,7 @@ export default function Dapp() {
               ) : (
                 <>
                   <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    {tokens.map((token) => (
+                    {marketTokens.map((token) => (
                       <TokenCard
                         key={token.address}
                         onSelect={() => setSelectedToken(token)}

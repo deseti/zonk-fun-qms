@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-12",
   "workers_dev": true,
   "triggers": {
-    "crons": ["*/5 * * * *"]
+    "crons": ["* * * * *"]
   },
   "vars": {
     "QMS_RPC_URL": "https://rpc.testnet.qms.finance",

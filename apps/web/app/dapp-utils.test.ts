@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { minimumOutput, validateTokenInput } from "./dapp-utils";
+import { mergePendingToken, minimumOutput, validateTokenInput } from "./dapp-utils";
+
+describe("mergePendingToken", () => {
+  it("shows a newly created token before it is indexed", () => {
+    const indexed = [{ address: "0x1111", name: "Indexed" }];
+    const pending = { address: "0x2222", name: "Pending" };
+
+    expect(mergePendingToken(indexed, pending)).toEqual([pending, ...indexed]);
+  });
+
+  it("does not duplicate a token once the indexer returns it", () => {
+    const indexed = [{ address: "0xAbCd", name: "Indexed" }];
+    const pending = { address: "0xabcd", name: "Pending" };
+
+    expect(mergePendingToken(indexed, pending)).toBe(indexed);
+  });
+});
 
 describe("minimumOutput", () => {
   it("applies slippage and rounds down to the smallest token unit", () => {
