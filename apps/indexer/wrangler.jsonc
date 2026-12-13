@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zonk-fun-qms-indexer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": true,
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "QMS_RPC_URL": "https://rpc.testnet.qms.finance",
+    "QMS_CHAIN_ID": "19480",
+    "FACTORY_ADDRESS": "0x11CF478F1836DC69A309977E2d2B8350CE6238fd",
+    "INDEXER_START_BLOCK": "114967",
+    "INDEXER_BLOCK_RANGE": "500",
+    "INDEXER_MAX_BLOCKS_PER_RUN": "2000",
+    "INDEXER_CONFIRMATION_BLOCKS": "0",
+    "INDEXER_REORG_LOOKBACK_BLOCKS": "500"
+  }
+}

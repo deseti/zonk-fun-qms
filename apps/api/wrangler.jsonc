@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zonk-fun-qms-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": true,
+  "vars": {
+    "QMS_CHAIN_ID": "19480",
+    "FACTORY_ADDRESS": "0x11CF478F1836DC69A309977E2d2B8350CE6238fd"
+  }
+}
