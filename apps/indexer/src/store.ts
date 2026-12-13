@@ -69,7 +69,7 @@ export class SupabaseIndexerStore implements IndexerStore {
 
   constructor(
     config: Pick<IndexerConfig, "supabaseUrl" | "supabaseServiceRoleKey">,
-    private readonly fetcher: typeof fetch = fetch,
+    private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {
     this.baseUrl = `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/`;
     this.headers = {

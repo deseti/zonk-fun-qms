@@ -87,11 +87,11 @@ export function readIndexerConfig(env: Env): IndexerConfig {
     throw new Error("FACTORY_ADDRESS must be a valid EVM address");
   }
 
-  const blockRange = parseInteger(env.INDEXER_BLOCK_RANGE, "INDEXER_BLOCK_RANGE", 500n);
+  const blockRange = parseInteger(env.INDEXER_BLOCK_RANGE, "INDEXER_BLOCK_RANGE", 100n);
   const maxBlocksPerRun = parseInteger(
     env.INDEXER_MAX_BLOCKS_PER_RUN,
     "INDEXER_MAX_BLOCKS_PER_RUN",
-    2000n,
+    100n,
   );
   if (blockRange > maxBlocksPerRun || blockRange > 2000n || maxBlocksPerRun > 10000n) {
     throw new Error("Indexer block range settings exceed supported bounds");

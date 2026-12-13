@@ -1,5 +1,5 @@
 import { getAddress, type Hash } from "viem";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type CommitBatch, SupabaseIndexerStore } from "../src/store";
 
 const FACTORY = getAddress("0x1111111111111111111111111111111111111111");
@@ -27,6 +27,26 @@ const batch: CommitBatch = {
 };
 
 describe("Supabase indexer store", () => {
+  it("calls the platform fetch with its global receiver", async () => {
+    let receiver: unknown;
+    const fetcher = async function (
+      this: unknown,
+      _input: RequestInfo | URL,
+      _init?: RequestInit,
+    ): Promise<Response> {
+      receiver = this;
+      return Response.json([]);
+    };
+    vi.stubGlobal("fetch", fetcher);
+
+    try {
+      await new SupabaseIndexerStore(config).getCheckpoint(19480, FACTORY);
+      expect(receiver).toBe(globalThis);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("persists a batch with one atomic PostgREST RPC request", async () => {
     const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
     const fetcher: typeof fetch = async (input, init) => {

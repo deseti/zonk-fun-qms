@@ -40,8 +40,11 @@ Required bindings:
 Optional bounded-scan settings are `INDEXER_START_BLOCK`,
 `INDEXER_BLOCK_RANGE`, `INDEXER_MAX_BLOCKS_PER_RUN`,
 `INDEXER_CONFIRMATION_BLOCKS`, and `INDEXER_REORG_LOOKBACK_BLOCKS`. Defaults are
-start block `114967`, range `500`, maximum `2000` blocks per run, no extra
-confirmation delay, and a `500`-block reorganization lookback.
+start block `114967`, range `100`, maximum `100` blocks per run, no extra
+confirmation delay, and a `500`-block reorganization lookback. The QMS Testnet
+free RPC plan rejects `eth_getLogs` requests spanning more than 100 blocks.
+The per-run limit is also set to 100 blocks to stay within the Cloudflare
+Workers free-plan subrequest quota.
 
 Set Supabase bindings as local values in the ignored `apps/indexer/.dev.vars`
 file for `wrangler dev`. For a deployed Worker, configure them as Cloudflare
