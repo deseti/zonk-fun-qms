@@ -100,6 +100,22 @@ describe("API routes", () => {
     });
   });
 
+  it("allows only explicitly configured browser origins", async () => {
+    const env = {
+      ...ENV,
+      CORS_ALLOWED_ORIGINS: "https://zonk.fun,http://localhost:5173",
+    };
+    const allowed = await app.request("/health", { headers: { Origin: "https://zonk.fun" } }, env);
+    const denied = await app.request(
+      "/health",
+      { headers: { Origin: "https://untrusted.example" } },
+      env,
+    );
+
+    expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe("https://zonk.fun");
+    expect(denied.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
   it("returns readiness only when the indexed tables are accessible", async () => {
     mockedFetch().mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
 

@@ -3,16 +3,16 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://zonk.fun"),
-  title: "Zonk.fun | QMS Testnet",
+  title: "Zonk.fun | Create and Trade on QMS Testnet",
   description:
-    "An informational preview of Zonk.fun, an experimental on-chain project on QMS Testnet.",
+    "Create fixed-supply tokens and trade through on-chain bonding curves on QMS Testnet.",
   alternates: {
     canonical: "/",
   },
   openGraph: {
-    title: "Zonk.fun | QMS Testnet",
+    title: "Zonk.fun | Create and Trade on QMS Testnet",
     description:
-      "An informational preview of Zonk.fun, an experimental on-chain project on QMS Testnet.",
+      "Create fixed-supply tokens and trade through on-chain bonding curves on QMS Testnet.",
     url: "https://zonk.fun",
     siteName: "Zonk.fun",
     type: "website",

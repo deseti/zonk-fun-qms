@@ -8,6 +8,9 @@ calculate balances, prices, or other token metrics.
 
 `QMS_CHAIN_ID` and `FACTORY_ADDRESS` are public Worker variables in
 `wrangler.jsonc`. The API rejects any chain ID other than QMS Testnet (`19480`).
+`CORS_ALLOWED_ORIGINS` is a comma-separated allowlist of exact browser origins;
+the production Worker allows `https://zonk.fun`. For local development, set it
+to `http://localhost:5173` in `.dev.vars`.
 
 Copy `.dev.vars.example` to `.dev.vars` for local development and configure:
 

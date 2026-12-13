@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import { cors } from "hono/cors";
 import { checkDatabaseReady, findToken, listTokens, listTokenTrades, listTrades } from "./database";
 import { type ApiConfig, type Bindings, readApiConfig } from "./env";
 import { ApiError, ConfigurationError, DatabaseUnavailableError } from "./errors";
@@ -13,6 +14,22 @@ type AppContext = Context<{ Bindings: Bindings; Variables: Variables }>;
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
 const SERVICE_NAME = "zonk-fun-qms-api";
+
+app.use(
+  "*",
+  cors({
+    origin: (origin, context) => {
+      const bindings = context.env as Bindings | undefined;
+      const allowedOrigins = bindings?.CORS_ALLOWED_ORIGINS?.split(",")
+        .map((value: string) => value.trim())
+        .filter(Boolean);
+      return allowedOrigins?.includes(origin) ? origin : "";
+    },
+    allowMethods: ["GET", "OPTIONS"],
+    allowHeaders: ["Content-Type"],
+    maxAge: 86_400,
+  }),
+);
 
 function logError(error: unknown, context: AppContext): void {
   const errorCode =

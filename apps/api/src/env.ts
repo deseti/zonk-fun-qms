@@ -5,6 +5,7 @@ export const QMS_TESTNET_CHAIN_ID = 19480;
 export interface Bindings {
   QMS_CHAIN_ID?: string;
   FACTORY_ADDRESS?: string;
+  CORS_ALLOWED_ORIGINS?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
 }
