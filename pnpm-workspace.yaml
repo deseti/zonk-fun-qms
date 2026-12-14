@@ -5,3 +5,8 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# Security: force patched fflate (GHSA: unzipSync infinite loop on malformed ZIP).
+# Remove once satori/@vercel/og ship a release that depends on fflate >=0.7.5.
+overrides:
+  fflate: 0.7.5
