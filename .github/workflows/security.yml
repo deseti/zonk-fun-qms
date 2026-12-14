@@ -1,0 +1,46 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly run: new advisories can appear for dependencies that did not change.
+    - cron: "0 2 * * 1"
+
+# Least privilege: read-only token for every job.
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # actions/checkout v7.0.1 (pinned to commit SHA)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0 # full history so old commits are scanned too
+          persist-credentials: false
+      # gitleaks/gitleaks-action v2.3.9 (pinned to commit SHA)
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/setup-node v7.2.0 (pinned to commit SHA)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+      # Use the pnpm version declared in package.json ("packageManager").
+      - run: corepack enable
+      # Install from the lockfile only; fail if it is out of date.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm audit --audit-level=moderate

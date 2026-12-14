@@ -37,3 +37,19 @@ Thumbs.db
 
 # Local temporary files
 *.local
+
+# Private keys and keystores (never commit)
+*.pem
+*.key
+*.p12
+*.pfx
+keystore/
+.keystore/
+**/keystores/
+*.keystore
+id_rsa*
+id_ed25519*
+
+# Local secret overrides
+.secrets/
+*.secret
