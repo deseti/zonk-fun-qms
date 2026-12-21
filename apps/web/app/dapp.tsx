@@ -13,7 +13,7 @@ import {
   type Address,
   type Hash,
 } from "viem";
-import { checkApiReady, fetchTokenTrades, fetchTokens, type ApiToken, type ApiTrade } from "./api";
+import { checkApiReady, fetchRecentTrades, fetchTokenTrades, fetchTokens, type ApiToken, type ApiTrade } from "./api";
 import {
   CURVE_ABI,
   FACTORY_ABI,
@@ -35,6 +35,16 @@ type WalletContext = {
 type CreatedToken = {
   indexingPending: true;
 } & ApiToken;
+
+type CurveState = {
+  currentTokenReserve: bigint;
+  curveQmsReserve: bigint;
+  virtualTokenReserve: bigint;
+  virtualQmsReserve: bigint;
+  accruedFees: bigint;
+};
+
+type Holding = { token: ApiToken; balance: bigint };
 
 type TradeQuote = {
   output: bigint;
@@ -232,7 +242,13 @@ export default function Dapp() {
   const [qmsBalance, setQmsBalance] = useState<bigint | null>(null);
   const [tokenBalance, setTokenBalance] = useState<bigint | null>(null);
   const [tokenDecimals, setTokenDecimals] = useState(18);
-  const [view, setView] = useState<"explore" | "create">("explore");
+  const [view, setView] = useState<"explore" | "create" | "portfolio">("explore");
+  const [curveState, setCurveState] = useState<CurveState | null>(null);
+  const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [createdByWallet, setCreatedByWallet] = useState<ApiToken[]>([]);
+  const [walletTrades, setWalletTrades] = useState<ApiTrade[]>([]);
+  const [loadingPortfolio, setLoadingPortfolio] = useState(false);
+  const [portfolioError, setPortfolioError] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [tokenSymbol, setTokenSymbol] = useState("");
   const [createdToken, setCreatedToken] = useState<CreatedToken | null>(null);
@@ -408,6 +424,94 @@ export default function Dapp() {
       controller.abort();
     };
   }, [selectedToken]);
+
+  useEffect(() => {
+    if (!selectedToken) {
+      setCurveState(null);
+      return;
+    }
+    let active = true;
+    const curve = selectedToken.curveAddress;
+    void Promise.all([
+      publicClient.readContract({ address: curve, abi: CURVE_ABI, functionName: "currentTokenReserve" }),
+      publicClient.readContract({ address: curve, abi: CURVE_ABI, functionName: "curveQmsReserve" }),
+      publicClient.readContract({ address: curve, abi: CURVE_ABI, functionName: "virtualTokenReserve" }),
+      publicClient.readContract({ address: curve, abi: CURVE_ABI, functionName: "virtualQmsReserve" }),
+      publicClient.readContract({ address: curve, abi: CURVE_ABI, functionName: "accruedFees" }),
+    ])
+      .then(([currentTokenReserve, curveQmsReserve, virtualTokenReserve, virtualQmsReserve, accruedFees]) => {
+        if (active) {
+          setCurveState({ currentTokenReserve, curveQmsReserve, virtualTokenReserve, virtualQmsReserve, accruedFees });
+        }
+      })
+      .catch(() => {
+        if (active) setCurveState(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedToken]);
+
+  useEffect(() => {
+    if (view !== "portfolio" || !walletAddress) {
+      return;
+    }
+    let active = true;
+    setLoadingPortfolio(true);
+    setPortfolioError("");
+    void (async () => {
+      try {
+        const all: ApiToken[] = [];
+        for (let offset = 0; offset < 2000; offset += 100) {
+          const page = await fetchTokens(offset, 100);
+          all.push(...page.data);
+          if (!page.hasMore) break;
+        }
+        const mine = all.filter(
+          (token) => token.creatorAddress.toLowerCase() === walletAddress.toLowerCase(),
+        );
+        const found: Holding[] = [];
+        for (let i = 0; i < all.length; i += 40) {
+          const chunk = all.slice(i, i + 40);
+          const results = await Promise.allSettled(
+            chunk.map((token) =>
+              publicClient.readContract({
+                address: token.address,
+                abi: TOKEN_ABI,
+                functionName: "balanceOf",
+                args: [walletAddress],
+              }),
+            ),
+          );
+          results.forEach((result, index) => {
+            if (result.status === "fulfilled" && result.value > BigInt(0)) {
+              found.push({ token: chunk[index], balance: result.value });
+            }
+          });
+        }
+        const recentPages = await Promise.all(
+          [0, 100, 200, 300, 400, 500, 600, 700, 800, 900].map((offset) =>
+            fetchRecentTrades(offset, 100).catch(() => [] as ApiTrade[]),
+          ),
+        );
+        const myTrades = recentPages
+          .flat()
+          .filter((trade) => trade.traderAddress.toLowerCase() === walletAddress.toLowerCase());
+        if (active) {
+          setHoldings(found);
+          setCreatedByWallet(mine);
+          setWalletTrades(myTrades);
+        }
+      } catch (error) {
+        if (active) setPortfolioError(userFacingError(error));
+      } finally {
+        if (active) setLoadingPortfolio(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [view, walletAddress]);
 
   const walletLabel = useMemo(() => {
     if (!walletAddress) {
@@ -776,6 +880,24 @@ export default function Dapp() {
               Create token
             </button>
             <button
+              className="px-2 py-2 text-sm font-medium text-slate-300 hover:text-white"
+              onClick={() => {
+                setSelectedToken(null);
+                setView("portfolio");
+              }}
+              type="button"
+            >
+              Portfolio
+            </button>
+            <a
+              className="px-2 py-2 text-sm font-medium text-slate-300 hover:text-white"
+              href="https://stats.zonk.fun"
+              rel="noreferrer"
+              target="_blank"
+            >
+              Stats ↗
+            </a>
+            <button
               className="rounded-full border border-lime-300/50 bg-lime-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-lime-200"
               onClick={() => void connectWallet()}
               type="button"
@@ -934,7 +1056,95 @@ export default function Dapp() {
           </div>
         )}
 
-        {view === "create" ? (
+        {view === "portfolio" ? (
+          <section className="py-10 sm:py-14">
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-lime-300">Your dashboard</p>
+            <h1 className="mt-4 text-4xl font-semibold tracking-tight">Portfolio</h1>
+            {!walletAddress ? (
+              <div className="mt-8 rounded-3xl border border-white/10 bg-slate-900 p-6 sm:p-8">
+                <p className="text-slate-300">Connect your wallet to see the tokens you hold, the tokens you created, and your recent trades.</p>
+                <button className="mt-5 rounded-full bg-lime-300 px-5 py-3 font-semibold text-slate-950 hover:bg-lime-200" onClick={() => void connectWallet()} type="button">
+                  Connect wallet
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="mt-3 font-mono text-sm text-slate-400">{walletAddress}</p>
+                {portfolioError && <p className="mt-5 rounded-xl border border-amber-300/20 bg-amber-300/5 px-4 py-3 text-sm text-amber-100">{portfolioError}</p>}
+                {loadingPortfolio ? (
+                  <p aria-live="polite" className="py-16 text-center text-sm text-slate-400">Loading your holdings from QMS Testnet…</p>
+                ) : (
+                  <>
+                    <h2 className="mt-10 text-2xl font-semibold">Holdings ({holdings.length})</h2>
+                    {holdings.length === 0 ? (
+                      <p className="mt-4 rounded-2xl border border-dashed border-white/15 px-5 py-8 text-sm text-slate-400">This wallet does not hold any Zonk.fun tokens yet.</p>
+                    ) : (
+                      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {holdings.map(({ token, balance }) => (
+                          <button className="rounded-2xl border border-white/10 bg-slate-900 p-5 text-left transition hover:border-lime-300/50" key={token.address} onClick={() => { setSelectedToken(token); setView("explore"); }} type="button">
+                            <p className="text-lg font-semibold text-white">{token.name} <span className="text-sm text-lime-200">${token.symbol}</span></p>
+                            <p className="mt-3 font-mono text-sm text-slate-200">{formatAmount(balance, 18, 2)} {token.symbol}</p>
+                            <p className="mt-1 font-mono text-xs text-slate-500">{shortenAddress(token.address)}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <h2 className="mt-12 text-2xl font-semibold">Created by you ({createdByWallet.length})</h2>
+                    {createdByWallet.length === 0 ? (
+                      <p className="mt-4 rounded-2xl border border-dashed border-white/15 px-5 py-8 text-sm text-slate-400">This wallet has not created any tokens yet.</p>
+                    ) : (
+                      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {createdByWallet.map((token) => (
+                          <TokenCard key={token.address} onSelect={() => { setSelectedToken(token); setView("explore"); }} token={token} />
+                        ))}
+                      </div>
+                    )}
+                    <h2 className="mt-12 text-2xl font-semibold">Your recent trades ({walletTrades.length})</h2>
+                    <p className="mt-2 text-sm text-slate-400">Found in the latest 1,000 indexed trades across Zonk.fun.</p>
+                    {walletTrades.length === 0 ? (
+                      <p className="mt-4 rounded-2xl border border-dashed border-white/15 px-5 py-8 text-sm text-slate-400">No recent trades from this wallet in the latest indexed activity.</p>
+                    ) : (
+                      <div className="mt-5 overflow-x-auto rounded-3xl border border-white/10 bg-slate-900 p-6">
+                        <table className="w-full min-w-[640px] text-left">
+                          <thead>
+                            <tr className="text-[11px] uppercase tracking-wider text-slate-500">
+                              <th className="pb-3 pr-4 font-medium">Side</th>
+                              <th className="pb-3 pr-4 font-medium">Token</th>
+                              <th className="pb-3 pr-4 font-medium">Token amount</th>
+                              <th className="pb-3 pr-4 font-medium">Net QMS</th>
+                              <th className="pb-3 pr-4 font-medium">Time (UTC)</th>
+                              <th className="pb-3 text-right font-medium">Transaction</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {walletTrades.map((trade) => (
+                              <tr className="border-t border-white/10" key={`${trade.transactionHash}:${trade.logIndex}`}>
+                                <td className="py-3 pr-4">
+                                  <span className={trade.side === "buy" ? "rounded-full bg-lime-300/10 px-2.5 py-1 text-xs font-semibold text-lime-200" : "rounded-full bg-rose-300/10 px-2.5 py-1 text-xs font-semibold text-rose-200"}>
+                                    {trade.side.toUpperCase()}
+                                  </span>
+                                </td>
+                                <td className="py-3 pr-4 font-mono text-xs text-slate-300">{shortenAddress(trade.tokenAddress)}</td>
+                                <td className="py-3 pr-4 font-mono text-xs text-slate-300">{formatAmount(BigInt(trade.tokenAmount), 18, 2)}</td>
+                                <td className="py-3 pr-4 font-mono text-xs text-slate-300">{formatAmount(BigInt(trade.qmsNetAmount), 18)} QMS</td>
+                                <td className="py-3 pr-4 text-xs text-slate-400">{formatDate(trade.timestamp)}</td>
+                                <td className="py-3 text-right">
+                                  <a className="font-mono text-xs text-lime-200 hover:text-lime-100" href={transactionUrl(trade.transactionHash)} rel="noreferrer" target="_blank">
+                                    {shortenAddress(trade.transactionHash)}
+                                  </a>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        ) : view === "create" ? (
           <section className="mx-auto grid max-w-5xl gap-10 py-12 md:grid-cols-[1fr_0.7fr] md:py-16">
             <div>
               <button
@@ -1101,6 +1311,90 @@ export default function Dapp() {
                       View curve on QMSScan ↗
                     </a>
                   </div>
+                </div>
+
+
+                <div className="mt-7 rounded-3xl border border-white/10 bg-slate-900 p-6 sm:p-8">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-xl font-semibold">Bonding curve</h2>
+                      <p className="mt-1 text-sm text-slate-400">
+                        Price is set by the curve reserves. Buying pushes the price up, selling
+                        pushes it down. There is no order book and no graduation step.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-lime-300/10 px-2.5 py-1 text-[10px] font-semibold text-lime-200">
+                      1% FEE
+                    </span>
+                  </div>
+                  {curveState ? (
+                    <>
+                      {(() => {
+                        const pricingQms = curveState.virtualQmsReserve + curveState.curveQmsReserve;
+                        const price = Number(pricingQms) / Number(curveState.currentTokenReserve);
+                        const marketCapQms = price * Number(BigInt(selectedToken.totalSupply) / BigInt(10) ** BigInt(18));
+                        const sold =
+                          curveState.virtualTokenReserve > curveState.currentTokenReserve
+                            ? curveState.virtualTokenReserve - curveState.currentTokenReserve
+                            : BigInt(0);
+                        const soldPct =
+                          curveState.virtualTokenReserve > BigInt(0)
+                            ? Math.min(100, (Number(sold) / Number(curveState.virtualTokenReserve)) * 100)
+                            : 0;
+                        return (
+                          <>
+                            <dl className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                              <div className="rounded-2xl border border-white/10 bg-slate-950 p-4">
+                                <dt className="text-xs uppercase tracking-wider text-slate-500">Spot price</dt>
+                                <dd className="mt-1 font-mono text-sm text-white">
+                                  {price.toExponential(3)} QMS
+                                </dd>
+                              </div>
+                              <div className="rounded-2xl border border-white/10 bg-slate-950 p-4">
+                                <dt className="text-xs uppercase tracking-wider text-slate-500">Market cap</dt>
+                                <dd className="mt-1 font-mono text-sm text-white">
+                                  {marketCapQms.toLocaleString("en", { maximumFractionDigits: 2 })} QMS
+                                </dd>
+                              </div>
+                              <div className="rounded-2xl border border-white/10 bg-slate-950 p-4">
+                                <dt className="text-xs uppercase tracking-wider text-slate-500">QMS in curve</dt>
+                                <dd className="mt-1 font-mono text-sm text-white">
+                                  {formatAmount(curveState.curveQmsReserve, 18)} QMS
+                                </dd>
+                              </div>
+                              <div className="rounded-2xl border border-white/10 bg-slate-950 p-4">
+                                <dt className="text-xs uppercase tracking-wider text-slate-500">Accrued fees</dt>
+                                <dd className="mt-1 font-mono text-sm text-white">
+                                  {formatAmount(curveState.accruedFees, 18)} QMS
+                                </dd>
+                              </div>
+                            </dl>
+                            <div className="mt-6">
+                              <div className="flex justify-between text-xs text-slate-400">
+                                <span>Sold from curve</span>
+                                <span>
+                                  {formatAmount(sold, tokenDecimals, 2)} {selectedToken.symbol} ·{" "}
+                                  {soldPct.toFixed(2)}% of supply
+                                </span>
+                              </div>
+                              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-800">
+                                <div
+                                  className="h-full rounded-full bg-lime-300"
+                                  style={{ width: `${Math.max(soldPct, sold > BigInt(0) ? 1 : 0)}%` }}
+                                />
+                              </div>
+                              <p className="mt-2 text-xs leading-5 text-slate-500">
+                                The curve starts with a virtual reserve of 100 QMS against the full
+                                1B token supply, so the price moves smoothly from the first trade.
+                              </p>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <p className="mt-5 text-sm text-slate-400">Loading curve reserves from QMS Testnet…</p>
+                  )}
                 </div>
 
                 <div className="mt-7 rounded-3xl border border-white/10 bg-slate-900 p-6 sm:p-8">
@@ -1450,6 +1744,14 @@ export default function Dapp() {
 
         <footer className="flex flex-col gap-2 border-t border-white/10 py-6 text-xs text-slate-500 sm:flex-row sm:justify-between">
           <span>Zonk.fun · QMS Testnet · Chain {QMS_TESTNET.id}</span>
+          <a
+            className="font-medium text-slate-400 hover:text-lime-200"
+            href="https://stats.zonk.fun"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Stats ↗
+          </a>
           <span>On-chain actions are user-initiated. Verify every transaction in your wallet.</span>
         </footer>
       </div>

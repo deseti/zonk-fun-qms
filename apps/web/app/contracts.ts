@@ -36,6 +36,11 @@ export const FACTORY_ABI = parseAbi([
 ]);
 
 export const CURVE_ABI = parseAbi([
+  "function currentTokenReserve() view returns (uint256)",
+  "function curveQmsReserve() view returns (uint256)",
+  "function virtualTokenReserve() view returns (uint256)",
+  "function virtualQmsReserve() view returns (uint256)",
+  "function accruedFees() view returns (uint256)",
   "function buy(uint256 minTokenOut) payable returns (uint256 tokenOut)",
   "function sell(uint256 tokenIn, uint256 minQmsOut) returns (uint256 qmsOut)",
   "function quoteBuy(uint256 qmsIn) view returns (uint256 tokenOut, uint256 fee)",

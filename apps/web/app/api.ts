@@ -203,3 +203,18 @@ export async function fetchTokenTrades(address: string, signal?: AbortSignal): P
   }
   return trades;
 }
+
+export async function fetchRecentTrades(offset: number, limit: number, signal?: AbortSignal): Promise<ApiTrade[]> {
+  const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  const payload = await requestJson(`v1/trades?${query}`, signal);
+  if (
+    !isRecord(payload) ||
+    payload.chainId !== QMS_CHAIN_ID ||
+    !isAddress(payload.factoryAddress) ||
+    payload.factoryAddress.toLowerCase() !== FACTORY_ADDRESS.toLowerCase() ||
+    !Array.isArray(payload.data)
+  ) {
+    throw new Error("The API returned an invalid trade page.");
+  }
+  return payload.data.map(parseTrade);
+}
